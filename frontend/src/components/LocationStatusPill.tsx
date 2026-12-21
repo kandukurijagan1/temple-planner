@@ -20,7 +20,6 @@ export function LocationStatusPill({
     errorMessage,
     guidanceMessage,
     isWatching,
-    isNative,
     detectLocation,
     startWatching,
     stopWatching,
@@ -85,17 +84,20 @@ export function LocationStatusPill({
         </button>
       )}
 
-      {isNative && location?.source === 'gps' && (
+      {location?.source === 'gps' && (
         <button
           type="button"
           onClick={() => void (isWatching ? stopWatching() : startWatching())}
           className={cn(
-            'rounded-full border px-2.5 py-1.5 text-[11px] font-semibold transition-colors',
+            'inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1.5 text-[11px] font-semibold transition-colors',
             isWatching
               ? 'border-emerald-600/40 bg-emerald-100 text-emerald-900'
               : 'border-ivory-300 bg-ivory-50 text-ink-700 hover:border-gold-500'
           )}
         >
+          {isWatching && (
+            <span className="h-2 w-2 rounded-full bg-emerald-600 animate-pulse" aria-hidden="true" />
+          )}
           {isWatching ? 'Stop Live GPS' : 'Live GPS'}
         </button>
       )}

@@ -1,7 +1,8 @@
 import { useState, type FormEvent } from 'react';
-import { Search, Loader2, MapPin, AlertTriangle } from 'lucide-react';
+import { Search, Loader2, MapPin, AlertTriangle, LocateFixed } from 'lucide-react';
 import { geocodeApi } from '@/services';
 import { ApiError } from '@/services/apiClient';
+import { useGeolocation } from '@/hooks/useGeolocation';
 import { useAppStore } from '@/stores/useAppStore';
 import { useDiagnosticsStore } from '@/stores/useDiagnosticsStore';
 import { formatCoordinates } from '@/utils/geo';
@@ -25,6 +26,15 @@ export function AddressSearchWidget() {
   const location = useAppStore((s) => s.location);
   const setLocation = useAppStore((s) => s.setLocation);
   const recordDiagnostic = useDiagnosticsStore((s) => s.record);
+  const {
+    status: gpsStatus,
+    errorMessage: gpsError,
+    guidanceMessage: gpsGuidance,
+    isWatching,
+    detectLocation,
+    startWatching,
+    stopWatching,
+  } = useGeolocation();
 
   const [query, setQuery] = useState('');
   const [results, setResults] = useState<GeocodeCandidate[]>([]);
@@ -32,6 +42,68 @@ export function AddressSearchWidget() {
   const [attribution, setAttribution] = useState<string>('© OpenStreetMap contributors');
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+
+  const reverseCoordinates = async (
+    lat: number,
+    lng: number,
+    source: 'gps' | 'manual',
+    extra?: { accuracyMeters?: number; timestamp?: number }
+  ) => {
+    setLoading(true);
+    setError(null);
+    setResults([]);
+    try {
+      const resp = await geocodeApi.reverse(lat, lng);
+      setResolvedAddress(resp.formattedAddress);
+      setAttribution(resp.attribution);
+      setLocation({
+        latitude: lat,
+        longitude: lng,
+        label: resp.formattedAddress.split(',').slice(0, 2).join(',').trim(),
+        source,
+        accuracyMeters: extra?.accuracyMeters,
+        timestamp: extra?.timestamp,
+      });
+      recordDiagnostic({
+        apiProvider: resp.diagnostics?.apiProvider || 'OpenStreetMap Nominatim',
+        endpoint: 'GET /api/v1/geocode/reverse',
+        requestStatus: 'success',
+        httpStatus: resp.diagnostics?.httpStatus || 200,
+        apiStatus: resp.cached ? 'CACHE_HIT' : 'OK',
+        origin: { latitude: lat, longitude: lng },
+        cached: Boolean(resp.cached),
+      });
+    } catch (err) {
+      const msg =
+        err instanceof ApiError
+          ? err.detail || err.message
+          : 'Live data unavailable: reverse geocoding unreachable.';
+      setError(msg);
+      recordDiagnostic({
+        apiProvider: 'OpenStreetMap Nominatim',
+        endpoint: 'GET /api/v1/geocode/reverse',
+        requestStatus: 'error',
+        httpStatus: err instanceof ApiError ? err.status : 0,
+        apiStatus: 'ERROR',
+        origin: { latitude: lat, longitude: lng },
+        errorMessage: msg,
+      });
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const handleUseLiveGps = async () => {
+    setError(null);
+    setResults([]);
+    const pt = await detectLocation();
+    if (pt) {
+      await reverseCoordinates(pt.latitude, pt.longitude, 'gps', {
+        accuracyMeters: pt.accuracyMeters,
+        timestamp: pt.timestamp,
+      });
+    }
+  };
 
   const handleSearchSubmit = async (e: FormEvent) => {
     e.preventDefault();
@@ -81,44 +153,10 @@ export function AddressSearchWidget() {
 
   const handleReverseCurrent = async () => {
     if (!location) return;
-    setLoading(true);
-    setError(null);
-    setResults([]);
-    try {
-      const resp = await geocodeApi.reverse(location.latitude, location.longitude);
-      setResolvedAddress(resp.formattedAddress);
-      setAttribution(resp.attribution);
-      setLocation({
-        ...location,
-        label: resp.formattedAddress.split(',').slice(0, 2).join(',').trim(),
-      });
-      recordDiagnostic({
-        apiProvider: resp.diagnostics?.apiProvider || 'OpenStreetMap Nominatim',
-        endpoint: 'GET /api/v1/geocode/reverse',
-        requestStatus: 'success',
-        httpStatus: resp.diagnostics?.httpStatus || 200,
-        apiStatus: resp.cached ? 'CACHE_HIT' : 'OK',
-        origin: { latitude: location.latitude, longitude: location.longitude },
-        cached: Boolean(resp.cached),
-      });
-    } catch (err) {
-      const msg =
-        err instanceof ApiError
-          ? err.detail || err.message
-          : 'Live data unavailable: reverse geocoding unreachable.';
-      setError(msg);
-      recordDiagnostic({
-        apiProvider: 'OpenStreetMap Nominatim',
-        endpoint: 'GET /api/v1/geocode/reverse',
-        requestStatus: 'error',
-        httpStatus: err instanceof ApiError ? err.status : 0,
-        apiStatus: 'ERROR',
-        origin: { latitude: location.latitude, longitude: location.longitude },
-        errorMessage: msg,
-      });
-    } finally {
-      setLoading(false);
-    }
+    await reverseCoordinates(location.latitude, location.longitude, location.source, {
+      accuracyMeters: location.accuracyMeters,
+      timestamp: location.timestamp,
+    });
   };
 
   return (
@@ -138,6 +176,43 @@ export function AddressSearchWidget() {
           </button>
         )}
       </div>
+
+      {/* Direct Live GPS detection (works on both Web & Android) */}
+      <div className="flex flex-wrap items-center gap-2">
+        <button
+          type="button"
+          onClick={() => void handleUseLiveGps()}
+          disabled={loading || gpsStatus === 'requesting'}
+          className="inline-flex items-center gap-1.5 rounded-xl border border-emerald-700/35 bg-emerald-50 px-3 py-1.5 text-[11px] font-semibold text-emerald-950 hover:bg-emerald-100 disabled:opacity-50 transition-colors"
+        >
+          {gpsStatus === 'requesting' ? (
+            <Loader2 className="h-3.5 w-3.5 animate-spin text-emerald-700" aria-hidden="true" />
+          ) : (
+            <LocateFixed className="h-3.5 w-3.5 text-emerald-700" aria-hidden="true" />
+          )}
+          {gpsStatus === 'requesting' ? 'Detecting Live GPS…' : 'Use Live GPS Location'}
+        </button>
+
+        {location?.source === 'gps' && (
+          <button
+            type="button"
+            onClick={() => void (isWatching ? stopWatching() : startWatching())}
+            className="inline-flex items-center gap-1.5 rounded-xl border border-ivory-300 bg-white px-2.5 py-1.5 text-[11px] font-semibold text-emerald-900 hover:border-gold-500 transition-colors"
+          >
+            {isWatching && (
+              <span className="h-2 w-2 rounded-full bg-emerald-600 animate-pulse" aria-hidden="true" />
+            )}
+            {isWatching ? 'Stop Live Tracking' : 'Keep Tracking Live'}
+          </button>
+        )}
+      </div>
+
+      {(gpsError || gpsGuidance) && (
+        <div role="alert" className="text-[11px] text-temple-vermilion">
+          {gpsError}
+          {gpsGuidance ? ` — ${gpsGuidance}` : ''}
+        </div>
+      )}
 
       <form onSubmit={handleSearchSubmit} className="flex gap-2">
         <div className="relative flex-1">
@@ -209,7 +284,7 @@ export function AddressSearchWidget() {
       )}
 
       <div className="text-[10px] text-ink-500">
-        Geocoding by{' '}
+        Tip: include town/district for name searches (e.g. <code>Chidambaram</code>). Geocoding by{' '}
         <a
           href="https://www.openstreetmap.org/copyright"
           target="_blank"
