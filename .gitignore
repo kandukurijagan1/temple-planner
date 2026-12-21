@@ -1,0 +1,53 @@
+# Dependencies
+node_modules/
+frontend/node_modules/
+.pnp
+.pnp.js
+
+# Builds
+dist/
+frontend/dist/
+frontend/dist-ssr/
+*.local
+
+# Env & secrets
+.env
+.env.*
+!.env.example
+!frontend/.env.android.example
+*.pem
+*.keystore
+*.jks
+google-services.json
+local.properties
+
+# Python / Backend
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+*.db
+*.sqlite3
+
+# Android / Capacitor
+android/app/build/
+android/build/
+android/.gradle/
+android/captures/
+frontend/android/app/build/
+frontend/android/build/
+frontend/android/.gradle/
+frontend/android/captures/
+*.apk
+*.aab
+
+# IDE / OS
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
+*.log
+coverage/

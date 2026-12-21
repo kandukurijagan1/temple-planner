@@ -1,0 +1,37 @@
+# Render Blueprint for deploying the live HTTPS FastAPI backend used by the APK.
+# Deploy via Render Dashboard -> Blueprints -> Connect `kandukurijagan1/temple-planner`.
+# Enter GEMINI_API_KEY manually in Render Dashboard (sync: false — never committed).
+services:
+  - type: web
+    name: ai-temple-explorer-api
+    runtime: docker
+    plan: free
+    dockerfilePath: ./Dockerfile
+    dockerContext: .
+    healthCheckPath: /health
+    envVars:
+      - key: ENVIRONMENT
+        value: production
+      # Provide a Postgres URL (Supabase / Neon / Render Postgres) for persistent trips & cache.
+      # Leave empty only for ephemeral SQLite testing.
+      - key: DATABASE_URL
+        sync: false
+      # Server-side Gemini AI key (NEVER expose in APK or frontend).
+      - key: GEMINI_API_KEY
+        sync: false
+      - key: GEMINI_MODEL
+        value: gemini-3.5-flash-lite
+      # Self-host OSRM for heavy production traffic. For low-volume personal/demo use,
+      # explicitly set https://router.project-osrm.org (production blocks implicit demo fallback).
+      - key: OSRM_BASE_URL
+        value: https://router.project-osrm.org
+      - key: OSRM_ALLOW_PUBLIC_DEMO
+        value: "true"
+      - key: OVERPASS_BASE_URL
+        value: https://overpass-api.de/api/interpreter
+      - key: OVERPASS_FALLBACK_URLS
+        value: https://overpass.openstreetmap.fr/api/interpreter
+      - key: NOMINATIM_USER_AGENT
+        value: AITempleExplorer/1.0 (Chidambaram Pilgrimage Planner; contact: replace-with-your-email@example.com)
+      - key: CORS_ORIGINS
+        value: https://localhost,capacitor://localhost,http://localhost:5173
